@@ -1,0 +1,712 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserRole {
+  user
+  admin
+}
+
+enum ThemePreference {
+  dark
+  light
+  system
+}
+
+enum CollectionType {
+  track
+  tracks
+  album
+  albums
+  artist
+  artists
+  playlist
+  playlists
+  url
+  local_files
+}
+
+enum AcquisitionState {
+  NOT_CHECKED
+  SEARCHING
+  SOURCE_FOUND
+  AVAILABLE
+  REQUIRES_PURCHASE
+  REQUIRES_AUTHORIZATION
+  NOT_AVAILABLE
+  FAILED
+  COMPLETED
+  SKIPPED
+}
+
+enum JobStatus {
+  queued
+  running
+  paused
+  cancelled
+  failed
+  partial
+  completed
+}
+
+enum IdentifierType {
+  isrc
+  upc
+  ean
+  musicbrainz_recording
+  musicbrainz_release
+  musicbrainz_artist
+  spotify
+  apple_music
+  deezer
+  tidal
+  youtube
+  discogs
+  acoustid
+  jamendo
+  internet_archive
+}
+
+model User {
+  id            String    @id
+  name          String
+  email         String
+  emailVerified Boolean   @default(false)
+  image         String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  role          UserRole  @default(user)
+  sessions      Session[]
+  accounts      Account[]
+
+  preference              UserPreference?
+  subscription            Subscription?
+  integrations            Integration[]
+  artists                 Artist[]
+  albums                  Album[]
+  tracks                  Track[]
+  playlists               Playlist[]
+  collections             Collection[]
+  libraries               LocalLibrary[]
+  scanJobs                ScanJob[]
+  metadataRepairJobs      MetadataRepairJob[]
+  duplicateGroups         DuplicateGroup[]
+  acquisitionJobs         AcquisitionJob[]
+  processingJobs          ProcessingJob[]
+  downloadHistory         DownloadHistory[]
+  fileOperations          FileOperation[]
+  auditLogs               AuditLog[]
+  notifications           Notification[]
+  searchHistory           SearchHistory[]
+
+  @@unique([email])
+  @@map("user")
+}
+
+model Session {
+  id        String   @id
+  expiresAt DateTime
+  token     String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  ipAddress String?
+  userAgent String?
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([token])
+  @@index([userId])
+  @@map("session")
+}
+
+model Account {
+  id                    String    @id
+  accountId             String
+  providerId            String
+  userId                String
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@index([userId])
+  @@map("account")
+}
+
+model Verification {
+  id         String   @id
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+  @@map("verification")
+}
+
+model UserPreference {
+  id                    String          @id @default(uuid()) @db.Uuid
+  userId                String          @unique
+  user                  User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  language              String          @default("en")
+  timeZone              String          @default("UTC")
+  theme                 ThemePreference @default(dark)
+  qualityProfile        String          @default("original")
+  organizationTemplate  String          @default("artist-year-album")
+  cloudSyncEnabled      Boolean         @default(false)
+  syncRelativePaths     Boolean         @default(false)
+  acoustIdLookupEnabled Boolean         @default(false)
+  createdAt             DateTime        @default(now())
+  updatedAt             DateTime        @updatedAt
+}
+
+model Subscription {
+  id               String    @id @default(uuid()) @db.Uuid
+  userId           String    @unique
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan             String    @default("unrestricted_dev")
+  status           String    @default("active")
+  currentPeriodEnd DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+}
+
+model MusicProvider {
+  id           String   @id
+  name         String
+  kind         String
+  catalog      Boolean  @default(true)
+  acquisition  Boolean  @default(false)
+  requiresAuth Boolean  @default(false)
+  docsUrl      String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  integrations Integration[]
+}
+
+model Integration {
+  id           String        @id @default(uuid()) @db.Uuid
+  userId       String
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  providerId   String
+  provider     MusicProvider @relation(fields: [providerId], references: [id])
+  status       String        @default("disconnected")
+  lastHealthAt DateTime?
+  lastError    String?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  credential   IntegrationCredential?
+
+  @@unique([userId, providerId])
+}
+
+model IntegrationCredential {
+  id             String      @id @default(uuid()) @db.Uuid
+  integrationId  String      @unique @db.Uuid
+  integration    Integration @relation(fields: [integrationId], references: [id], onDelete: Cascade)
+  encryptedBlob  String
+  keyVersion     Int         @default(1)
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+}
+
+model Artist {
+  id          String        @id @default(uuid()) @db.Uuid
+  userId      String
+  user        User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name        String
+  sortName    String?
+  country     String?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  deletedAt   DateTime?
+  aliases     ArtistAlias[]
+  albumLinks  AlbumArtist[]
+  trackLinks  TrackArtist[]
+  identifiers TrackIdentifier[]
+
+  @@index([userId, name])
+}
+
+model ArtistAlias {
+  id       String @id @default(uuid()) @db.Uuid
+  artistId String @db.Uuid
+  artist   Artist @relation(fields: [artistId], references: [id], onDelete: Cascade)
+  name     String
+
+  @@unique([artistId, name])
+}
+
+model Album {
+  id            String        @id @default(uuid()) @db.Uuid
+  userId        String
+  user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title         String
+  albumType     String?
+  releaseDate   DateTime?
+  releaseYear   Int?
+  label         String?
+  catalogNumber String?
+  country       String?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  deletedAt     DateTime?
+  artists       AlbumArtist[]
+  tracks        Track[]
+  artwork       Artwork[]
+  identifiers   TrackIdentifier[]
+
+  @@index([userId, title])
+}
+
+model AlbumArtist {
+  albumId  String @db.Uuid
+  artistId String @db.Uuid
+  album    Album  @relation(fields: [albumId], references: [id], onDelete: Cascade)
+  artist   Artist @relation(fields: [artistId], references: [id], onDelete: Cascade)
+  role     String @default("primary")
+
+  @@id([albumId, artistId, role])
+}
+
+model Track {
+  id              String            @id @default(uuid()) @db.Uuid
+  userId          String
+  user            User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  albumId         String?           @db.Uuid
+  album           Album?            @relation(fields: [albumId], references: [id])
+  title           String
+  durationMs      Int?
+  trackNumber     Int?
+  discNumber      Int?
+  explicit        Boolean?
+  version         String?
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+  deletedAt       DateTime?
+  artists         TrackArtist[]
+  identifiers     TrackIdentifier[]
+  metadata        TrackMetadata[]
+  genres          TrackGenre[]
+  lyrics          LyricsReference[]
+  collectionItems CollectionItem[]
+  playlistTracks  PlaylistTrack[]
+  artwork         Artwork[]
+
+  @@index([userId, title])
+}
+
+model TrackArtist {
+  trackId  String @db.Uuid
+  artistId String @db.Uuid
+  track    Track  @relation(fields: [trackId], references: [id], onDelete: Cascade)
+  artist   Artist @relation(fields: [artistId], references: [id], onDelete: Cascade)
+  role     String @default("primary")
+
+  @@id([trackId, artistId, role])
+}
+
+model TrackIdentifier {
+  id        String         @id @default(uuid()) @db.Uuid
+  type      IdentifierType
+  value     String
+  trackId   String?        @db.Uuid
+  track     Track?         @relation(fields: [trackId], references: [id], onDelete: Cascade)
+  albumId   String?        @db.Uuid
+  album     Album?         @relation(fields: [albumId], references: [id], onDelete: Cascade)
+  artistId  String?        @db.Uuid
+  artist    Artist?        @relation(fields: [artistId], references: [id], onDelete: Cascade)
+  createdAt DateTime       @default(now())
+
+  @@index([type, value])
+}
+
+model MetadataSource {
+  id          String          @id @default(uuid()) @db.Uuid
+  providerId  String
+  externalId  String?
+  retrievedAt DateTime        @default(now())
+  rawPayload  Json?
+  fields      TrackMetadata[]
+}
+
+model TrackMetadata {
+  id             String         @id @default(uuid()) @db.Uuid
+  trackId        String         @db.Uuid
+  track          Track          @relation(fields: [trackId], references: [id], onDelete: Cascade)
+  field          String
+  value          String
+  sourceId       String?        @db.Uuid
+  source         MetadataSource? @relation(fields: [sourceId], references: [id])
+  confidence     Float
+  verified       Boolean        @default(false)
+  userOverride   Boolean        @default(false)
+  retrievedAt    DateTime       @default(now())
+  conflicts      MetadataConflict[]
+
+  @@index([trackId, field])
+}
+
+model MetadataConflict {
+  id         String        @id @default(uuid()) @db.Uuid
+  metadataId String        @db.Uuid
+  metadata   TrackMetadata @relation(fields: [metadataId], references: [id], onDelete: Cascade)
+  field      String
+  values     Json
+  resolved   Boolean       @default(false)
+  createdAt  DateTime      @default(now())
+}
+
+model Artwork {
+  id         String   @id @default(uuid()) @db.Uuid
+  albumId    String?  @db.Uuid
+  album      Album?   @relation(fields: [albumId], references: [id], onDelete: Cascade)
+  trackId    String?  @db.Uuid
+  track      Track?   @relation(fields: [trackId], references: [id], onDelete: Cascade)
+  kind       String
+  url        String?
+  width      Int?
+  height     Int?
+  format     String?
+  source     String?
+  license    String?
+  createdAt  DateTime @default(now())
+}
+
+model LyricsReference {
+  id         String   @id @default(uuid()) @db.Uuid
+  trackId    String   @db.Uuid
+  track      Track    @relation(fields: [trackId], references: [id], onDelete: Cascade)
+  providerId String
+  language   String?
+  synced     Boolean  @default(false)
+  licensed   Boolean  @default(false)
+  externalId String?
+  createdAt  DateTime @default(now())
+}
+
+model Genre {
+  id     String       @id @default(uuid()) @db.Uuid
+  name   String       @unique
+  tracks TrackGenre[]
+}
+
+model TrackGenre {
+  trackId String @db.Uuid
+  genreId String @db.Uuid
+  track   Track  @relation(fields: [trackId], references: [id], onDelete: Cascade)
+  genre   Genre  @relation(fields: [genreId], references: [id], onDelete: Cascade)
+
+  @@id([trackId, genreId])
+}
+
+model Playlist {
+  id          String          @id @default(uuid()) @db.Uuid
+  userId      String
+  user        User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name        String
+  description String?
+  source      String?
+  artworkUrl  String?
+  importedAt  DateTime?
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+  deletedAt   DateTime?
+  tracks      PlaylistTrack[]
+
+  @@index([userId, name])
+}
+
+model PlaylistTrack {
+  id         String   @id @default(uuid()) @db.Uuid
+  playlistId String   @db.Uuid
+  playlist   Playlist @relation(fields: [playlistId], references: [id], onDelete: Cascade)
+  trackId    String   @db.Uuid
+  track      Track    @relation(fields: [trackId], references: [id], onDelete: Cascade)
+  position   Int
+
+  @@unique([playlistId, position])
+}
+
+model Collection {
+  id          String           @id @default(uuid()) @db.Uuid
+  userId      String
+  user        User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type        CollectionType
+  title       String
+  source      String?
+  sourceUrl   String?
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+  items       CollectionItem[]
+
+  @@index([userId, createdAt])
+}
+
+model CollectionItem {
+  id               String           @id @default(uuid()) @db.Uuid
+  collectionId     String           @db.Uuid
+  collection       Collection       @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  trackId          String?          @db.Uuid
+  track            Track?           @relation(fields: [trackId], references: [id])
+  position         Int
+  selected         Boolean          @default(true)
+  snapshot         Json
+  acquisitionState AcquisitionState @default(NOT_CHECKED)
+
+  @@unique([collectionId, position])
+}
+
+model StorageLocation {
+  id        String         @id @default(uuid()) @db.Uuid
+  userId    String
+  kind      String
+  label     String
+  createdAt DateTime       @default(now())
+  libraries LocalLibrary[]
+
+  @@index([userId])
+}
+
+model LocalLibrary {
+  id                 String           @id @default(uuid()) @db.Uuid
+  userId             String
+  user               User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  storageLocationId  String?          @db.Uuid
+  storageLocation    StorageLocation? @relation(fields: [storageLocationId], references: [id])
+  name               String
+  capabilityMode     String
+  lastScanAt         DateTime?
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+  folders            LocalFolder[]
+  files              LocalFile[]
+  scanJobs           ScanJob[]
+
+  @@index([userId])
+}
+
+model LocalFolder {
+  id           String       @id @default(uuid()) @db.Uuid
+  libraryId    String       @db.Uuid
+  library      LocalLibrary @relation(fields: [libraryId], references: [id], onDelete: Cascade)
+  relativePath String
+  createdAt    DateTime     @default(now())
+
+  @@unique([libraryId, relativePath])
+}
+
+model LocalFile {
+  id           String             @id @default(uuid()) @db.Uuid
+  libraryId    String             @db.Uuid
+  library      LocalLibrary       @relation(fields: [libraryId], references: [id], onDelete: Cascade)
+  displayName  String
+  relativePath String?
+  sizeBytes    BigInt?
+  contentHash  String?
+  format       String?
+  durationMs   Int?
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+  metadata     LocalFileMetadata?
+  scanResults  ScanResult[]
+
+  @@index([libraryId, contentHash])
+  @@index([libraryId, relativePath])
+}
+
+model LocalFileMetadata {
+  id          String    @id @default(uuid()) @db.Uuid
+  localFileId String    @unique @db.Uuid
+  localFile   LocalFile @relation(fields: [localFileId], references: [id], onDelete: Cascade)
+  tags        Json
+  technical   Json
+  extractedAt DateTime  @default(now())
+}
+
+model ScanJob {
+  id          String       @id @default(uuid()) @db.Uuid
+  userId      String
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  libraryId   String       @db.Uuid
+  library     LocalLibrary @relation(fields: [libraryId], references: [id], onDelete: Cascade)
+  status      JobStatus    @default(queued)
+  progress    Float        @default(0)
+  errorCode   String?
+  startedAt   DateTime?
+  finishedAt  DateTime?
+  createdAt   DateTime     @default(now())
+  results     ScanResult[]
+
+  @@index([userId, status, createdAt])
+}
+
+model ScanResult {
+  id          String    @id @default(uuid()) @db.Uuid
+  scanJobId   String    @db.Uuid
+  scanJob     ScanJob   @relation(fields: [scanJobId], references: [id], onDelete: Cascade)
+  localFileId String?   @db.Uuid
+  localFile   LocalFile? @relation(fields: [localFileId], references: [id])
+  issues      Json
+  createdAt   DateTime  @default(now())
+}
+
+model MetadataRepairJob {
+  id          String                     @id @default(uuid()) @db.Uuid
+  userId      String
+  user        User                       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  status      JobStatus                  @default(queued)
+  createdAt   DateTime                   @default(now())
+  suggestions MetadataRepairSuggestion[]
+}
+
+model MetadataRepairSuggestion {
+  id         String            @id @default(uuid()) @db.Uuid
+  jobId      String            @db.Uuid
+  job        MetadataRepairJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  localFileId String?          @db.Uuid
+  field      String
+  current    String?
+  proposed   String
+  confidence Float
+  status     String            @default("pending")
+}
+
+model DuplicateGroup {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind      String
+  members   Json
+  createdAt DateTime @default(now())
+}
+
+model AcquisitionSource {
+  id      String  @id
+  name    String
+  license String?
+  docsUrl String?
+}
+
+model AcquisitionJob {
+  id          String           @id @default(uuid()) @db.Uuid
+  userId      String
+  user        User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sourceId    String
+  status      JobStatus        @default(queued)
+  state       AcquisitionState @default(NOT_CHECKED)
+  createdAt   DateTime         @default(now())
+  history     DownloadHistory[]
+}
+
+model ProcessingJob {
+  id             String           @id @default(uuid()) @db.Uuid
+  userId         String
+  user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type           String
+  status         JobStatus        @default(queued)
+  idempotencyKey String
+  progress       Float            @default(0)
+  errorCode      String?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  tasks          ProcessingTask[]
+
+  @@unique([userId, idempotencyKey])
+  @@index([userId, status, createdAt])
+}
+
+model ProcessingTask {
+  id        String        @id @default(uuid()) @db.Uuid
+  jobId     String        @db.Uuid
+  job       ProcessingJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  status    JobStatus     @default(queued)
+  payload   Json
+  errorCode String?
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+}
+
+model DownloadHistory {
+  id               String          @id @default(uuid()) @db.Uuid
+  userId           String
+  user             User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  acquisitionJobId String?         @db.Uuid
+  acquisitionJob   AcquisitionJob? @relation(fields: [acquisitionJobId], references: [id])
+  sourceId         String
+  license          String?
+  fileName         String?
+  createdAt        DateTime        @default(now())
+}
+
+model FileOperation {
+  id        String                 @id @default(uuid()) @db.Uuid
+  userId    String
+  user      User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind      String
+  status    JobStatus              @default(queued)
+  preview   Json
+  createdAt DateTime               @default(now())
+  history   FileOperationHistory[]
+}
+
+model FileOperationHistory {
+  id          String        @id @default(uuid()) @db.Uuid
+  operationId String        @db.Uuid
+  operation   FileOperation @relation(fields: [operationId], references: [id], onDelete: Cascade)
+  action      String
+  detail      Json
+  createdAt   DateTime      @default(now())
+}
+
+model AuditLog {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  action    String
+  resource  String?
+  metadata  Json?
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+}
+
+model Notification {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  body      String
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now())
+}
+
+model SearchHistory {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  query     String
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+}
+
+model FeatureFlag {
+  id          String   @id
+  enabled     Boolean  @default(false)
+  description String?
+  updatedAt   DateTime @updatedAt
+}
